@@ -2,7 +2,8 @@ from dataclasses import dataclass, field
 from typing import Optional, Union, List
 
 from sigma.exceptions import SigmaTransformationError
-from sigma.processing.transformations import FieldMappingTransformation, DetectionItemTransformation, Transformation
+from sigma.processing.transformations import FieldMappingTransformation
+from sigma.processing.transformations.base import DetectionItemTransformation, PreprocessingTransformation
 from sigma.rule import SigmaDetectionItem, SigmaRule, SigmaLogSource
 
 
@@ -15,11 +16,11 @@ class FieldMappingTransformationLowercase(FieldMappingTransformation):
     to be performed in a case-insensitive manner.
 
     Methods:
-    - get_mapping(field): Fetches the mapped value(s) for a given field considering lowercase
+    - apply_field_name(field): Fetches the mapped value(s) for a given field considering lowercase
                           comparison of field names.
     """
 
-    def get_mapping(self, field: str) -> Union[None, str, List[str]]:
+    def apply_field_name(self, field: Optional[str]) -> Union[None, str, List[str]]:
         """
         Retrieve the mapping for the provided field using case-insensitive comparison.
 
@@ -34,7 +35,9 @@ class FieldMappingTransformationLowercase(FieldMappingTransformation):
                                        (if no mapping exists), a string (single mapping), or a list
                                        of strings (multiple mappings).
         """
-        return super().get_mapping(field.lower())
+        if field is None:
+            return None
+        return super().apply_field_name(field.lower())
 
 
 @dataclass
@@ -72,12 +75,12 @@ class FieldDetectionItemFailureTransformation(DetectionItemTransformation):
         raise SigmaTransformationError(self.message.format(detection_item.field))
 
 
-class ReferencedFieldTransformation(Transformation):
+class ReferencedFieldTransformation(PreprocessingTransformation):
     """
     This class extends the `Transformation` class and overrides the `apply` method to transform
     the `field_mappings` of a given `pipeline` and store the transformed fields in the pipeline's state.
     """
-    def apply(self, pipeline: "sigma.processing.pipeline.Process", rule: SigmaRule) -> None:
+    def apply(self, rule: SigmaRule) -> None:
         """
         Applies the transformation on the `field_mappings` of the given `pipeline`.
 
@@ -88,7 +91,6 @@ class ReferencedFieldTransformation(Transformation):
         - Stores the list of transformed fields in the `state` of the `pipeline` under the key "Fields".
 
         Parameters:
-        - pipeline (sigma.processing.pipeline.Process): The pipeline on which the transformation is to be applied.
         - rule (SigmaRule): The Sigma rule that is being processed (not used in this transformation).
 
         Raises:
@@ -98,7 +100,10 @@ class ReferencedFieldTransformation(Transformation):
         Returns:
         - None
         """
-        super().apply(pipeline, rule)
+        super().apply(rule)
+        pipeline = self._pipeline
+        if pipeline is None:
+            raise SigmaTransformationError("ReferencedFieldTransformation requires a processing pipeline.")
         fields: List[str] = []
         for key in pipeline.field_mappings.keys():
             value = pipeline.field_mappings[key]
@@ -117,7 +122,7 @@ class ReferencedFieldTransformation(Transformation):
         pipeline.state["Fields"] = fields
 
 @dataclass
-class ChangeLogsourceCategoryTransformation(Transformation):
+class ChangeLogsourceCategoryTransformation(PreprocessingTransformation):
     """
     A class used to replace the log source category in a Sigma rule.
 
@@ -140,24 +145,20 @@ class ChangeLogsourceCategoryTransformation(Transformation):
         unchanged.
 
     Parameters:
-    - pipeline (sigma.processing.pipeline.ProcessingPipeline): The pipeline on which the
-        transformation is to be applied.
     - rule (SigmaRule): The Sigma rule whose `logsource` category is to be replaced.
 
     Returns:
     - None
     """
-    def apply(
-        self, pipeline: "sigma.processing.pipeline.ProcessingPipeline", rule: SigmaRule
-    ) -> None:
-        super().apply(pipeline, rule)
+    def apply(self, rule: SigmaRule) -> None:
+        super().apply(rule)
         logsource = SigmaLogSource(self.category, rule.logsource.product, rule.logsource.service)
         rule.logsource = logsource
 
 
 # Convenience to explicitly force Windows logsource product.
 @dataclass
-class ChangeLogsourceCategoryTransformationWindows(Transformation):
+class ChangeLogsourceCategoryTransformationWindows(PreprocessingTransformation):
     """
     A class used to explicitly set the log source product to 'windows' in a Sigma rule.
 
@@ -168,9 +169,7 @@ class ChangeLogsourceCategoryTransformationWindows(Transformation):
     Usage:
     Convenience to explicitly force the log source product to 'windows'.
     """
-    def apply(
-        self, pipeline: "sigma.processing.pipeline.ProcessingPipeline", rule: SigmaRule
-    ) -> None:
+    def apply(self, rule: SigmaRule) -> None:
         """
         Applies the transformation on the `logsource` of the given `rule`.
 
@@ -179,13 +178,11 @@ class ChangeLogsourceCategoryTransformationWindows(Transformation):
           the `category` and `service` unchanged.
 
         Parameters:
-        - pipeline (sigma.processing.pipeline.ProcessingPipeline): The pipeline on which the
-          transformation is to be applied.
         - rule (SigmaRule): The Sigma rule whose `logsource` product is to be replaced with 'windows'.
 
         Returns:
         - None
         """
-        super().apply(pipeline, rule)
+        super().apply(rule)
         logsource = SigmaLogSource(rule.logsource.category, "windows", rule.logsource.service)
         rule.logsource = logsource

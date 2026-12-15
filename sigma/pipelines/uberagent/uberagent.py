@@ -1,3 +1,4 @@
+import copy
 from typing import Dict, List
 
 from sigma.pipelines.common import logsource_windows_process_creation, logsource_windows_image_load, \
@@ -403,6 +404,16 @@ ua_categories: List[Logsource] = [
 ]
 
 
+def _copy_conditions(category: Logsource) -> list:
+    """
+    Return fresh copies of the rule conditions of a category.
+
+    pySigma 2 binds a condition to exactly one processing pipeline and refuses to reuse a
+    condition instance in several processing items, so every item needs its own copy.
+    """
+    return [copy.deepcopy(condition) for condition in category.conditions]
+
+
 def ua_create_mapping(uaVersion: Version, category: Logsource) -> List[ProcessingItem]:
     """
     Generate a list of processing items based on supported sigma keys for a given uberAgent version and category.
@@ -428,7 +439,7 @@ def ua_create_mapping(uaVersion: Version, category: Logsource) -> List[Processin
         ProcessingItem(
             identifier=f"ua_{category.name}_unsupported",
             transformation=FieldDetectionItemFailureTransformation("Cannot transform field <{0}>."),
-            rule_conditions=category.conditions,
+            rule_conditions=_copy_conditions(category),
             rule_condition_linking=any,
             field_name_conditions=[ExcludeFieldConditionLowercase(fields=keys)]
         )
@@ -464,7 +475,7 @@ def ua_create_mapping(uaVersion: Version, category: Logsource) -> List[Processin
             ProcessingItem(
                 identifier=f"ua_{category.name}_field_{field}",
                 transformation=FieldMappingTransformationLowercase(fm),
-                rule_conditions=category.conditions,
+                rule_conditions=_copy_conditions(category),
                 rule_condition_linking=any,
                 field_name_conditions=[
                     IncludeFieldConditionLowercase(fields=[field])
@@ -479,7 +490,7 @@ def ua_create_mapping(uaVersion: Version, category: Logsource) -> List[Processin
         ProcessingItem(
             identifier=f"ls_fields_{category.name}_state",
             transformation=ReferencedFieldTransformation(),
-            rule_conditions=category.conditions,
+            rule_conditions=_copy_conditions(category),
             rule_condition_linking=any
         )
     )
@@ -489,7 +500,7 @@ def ua_create_mapping(uaVersion: Version, category: Logsource) -> List[Processin
         ProcessingItem(
             identifier=f"ls_{category.name}",
             transformation=ChangeLogsourceCategoryTransformation(category.name),
-            rule_conditions=category.conditions,
+            rule_conditions=_copy_conditions(category),
             rule_condition_linking=any
         )
     )
